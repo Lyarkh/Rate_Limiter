@@ -141,6 +141,33 @@ for i in $(seq 1 15); do
 done
 ```
 
+## Gerenciamento do Redis
+
+Durante testes, IPs ou tokens podem ficar bloqueados. Use os comandos abaixo para gerenciar:
+
+```bash
+# Limpar TODOS os dados do Redis (bloqueios + contadores)
+docker compose exec redis redis-cli FLUSHALL
+
+# Verificar se um IP especifico esta bloqueado
+docker compose exec redis redis-cli GET "blocked:ip:127.0.0.1"
+
+# Verificar se um token esta bloqueado
+docker compose exec redis redis-cli GET "blocked:token:meu-token-123"
+
+# Remover bloqueio de um IP especifico
+docker compose exec redis redis-cli DEL "blocked:ip:127.0.0.1"
+
+# Remover bloqueio de um token especifico
+docker compose exec redis redis-cli DEL "blocked:token:meu-token-123"
+
+# Listar todas as keys ativas no Redis
+docker compose exec redis redis-cli KEYS "*"
+
+# Ver TTL restante de um bloqueio (em segundos)
+docker compose exec redis redis-cli TTL "blocked:ip:127.0.0.1"
+```
+
 ## Como parar
 
 ```bash
@@ -169,19 +196,23 @@ type Strategy interface {
 
 - **RedisStrategy** (`internal/limiter/redis_strategy.go`): usa Redis para contagem e controle de bloqueio
 
-### Como criar uma nova Strategy
+### Como alterar a Strategy de persistencia
+
+Para trocar o Redis por outro mecanismo (ex: in-memory, Memcached, DynamoDB):
 
 1. Crie um novo arquivo em `internal/limiter/` (ex: `memory_strategy.go`)
-2. Implemente a interface `Strategy`
+2. Implemente a interface `Strategy` com o metodo `Allow`
 3. No `cmd/server/main.go`, troque a instanciacao:
 
 ```go
-// De:
+// De (Redis):
 strategy := limiter.NewRedisStrategy(rdb)
 
-// Para:
-strategy := limiter.NewMemoryStrategy()
+// Para (sua nova implementacao):
+strategy := limiter.NewSuaStrategy()
 ```
+
+4. Ajuste o `docker-compose.yaml` se a dependencia do Redis nao for mais necessaria
 
 ### Fluxo da requisicao
 
@@ -189,8 +220,8 @@ strategy := limiter.NewMemoryStrategy()
 Request → Middleware → Tem header API_KEY?
                        ├─ SIM → key = "token:<valor>", limit = RATE_LIMIT_TOKEN
                        └─ NAO → key = "ip:<endereco>", limit = RATE_LIMIT_IP
-                    → Limiter.Allow(key, limit)
-                       ├─ Bloqueado? → 429 + mensagem
-                       ├─ Contador <= limit → next handler (200)
+                    → Strategy.Allow(key, limit, blockDuration)
+                       ├─ Key bloqueada? → 429 imediato
+                       ├─ Contador <= limit → next handler → 200 OK
                        └─ Contador > limit → bloqueia por BLOCK_DURATION_SECONDS → 429
 ```
