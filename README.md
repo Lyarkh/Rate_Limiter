@@ -63,7 +63,7 @@ Os testes cobrem:
 
 ### Testes manuais — via Docker (recomendado, funciona em qualquer SO)
 
-Os comandos de rate limit em massa **devem rodar dentro do container** (`sh -c`) para serem rapidos o suficiente e demonstrar o bloqueio. Chamadas individuais podem usar `docker compose exec` direto.
+Chamadas individuais podem usar `docker compose exec` direto:
 
 ```bash
 # Requisicao simples (usa limite por IP)
@@ -71,17 +71,25 @@ docker compose exec app wget -qSO- http://localhost:8080/ 2>&1
 
 # Requisicao com Token (usa limite por Token)
 docker compose exec app wget -qSO- --header="API_KEY: meu-token-123" http://localhost:8080/ 2>&1
+```
 
+Para testes de rate limit em massa, as requisicoes **devem ser rapidas o suficiente** (dentro da janela de 1 segundo) para demonstrar o bloqueio.
+O PowerShell interpola `$i` e `$(...)` mesmo dentro de aspas simples, entao use aspas duplas com escape:
+
+```powershell
 # Teste de rate limit por IP — 15 requisicoes rapidas DENTRO do container
 # (limite default: 10 req/s — as ultimas serao bloqueadas com 429)
-docker compose exec app sh -c 'for i in $(seq 1 15); do echo -n "Request $i: "; wget -qSO- http://localhost:8080/ 2>&1 | head -1; done'
+docker compose exec app sh -c "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo Request_num:\`$i; wget -qSO- http://localhost:8080/ 2>&1 | head -1; done"
 
 # Teste de rate limit por Token — 15 requisicoes com token
 # (limite default: 100 req/s — todas passam)
-docker compose exec app sh -c 'for i in $(seq 1 15); do echo -n "Request $i: "; wget -qSO- --header="API_KEY: meu-token" http://localhost:8080/ 2>&1 | head -1; done'
+docker compose exec app sh -c "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo Request_num:\`$i; wget -qSO- --header='API_KEY: meu-token' http://localhost:8080/ 2>&1 | head -1; done"
+
+# Limpar bloqueios (flush Redis) para testar novamente
+docker compose exec redis redis-cli FLUSHALL
 ```
 
-### Testes manuais — Windows (PowerShell)
+### Testes manuais — Windows (PowerShell nativo)
 
 No PowerShell, `curl` e um alias para `Invoke-WebRequest`. Use a sintaxe abaixo:
 
@@ -96,9 +104,9 @@ Invoke-WebRequest -Uri http://localhost:8080/ -Headers @{"API_KEY"="meu-token-12
 1..15 | ForEach-Object {
   try {
     $r = Invoke-WebRequest -Uri http://localhost:8080/
-    Write-Host "Request $_`: $($r.StatusCode)"
+    Write-Host "Request ${_}: $($r.StatusCode)"
   } catch {
-    Write-Host "Request $_`: $($_.Exception.Response.StatusCode.Value__)"
+    Write-Host "Request ${_}: $($_.Exception.Response.StatusCode.Value__)"
   }
 }
 
@@ -106,9 +114,9 @@ Invoke-WebRequest -Uri http://localhost:8080/ -Headers @{"API_KEY"="meu-token-12
 1..15 | ForEach-Object {
   try {
     $r = Invoke-WebRequest -Uri http://localhost:8080/ -Headers @{"API_KEY"="meu-token-123"}
-    Write-Host "Request $_`: $($r.StatusCode)"
+    Write-Host "Request ${_}: $($r.StatusCode)"
   } catch {
-    Write-Host "Request $_`: $($_.Exception.Response.StatusCode.Value__)"
+    Write-Host "Request ${_}: $($_.Exception.Response.StatusCode.Value__)"
   }
 }
 ```
